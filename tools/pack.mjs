@@ -9,7 +9,9 @@
 //      然后给 app-builder-lib 的 getSignVendorPath() 打一个幂等小补丁：支持 PMXCHAT_WINCODESIGN_DIR 环境变量指定目录，
 //      再跑一次 electron-builder。
 //
-// 用法：node tools/pack.mjs            → 便携版 dist/PMXChat-<version>-portable.exe
+// 用法：node tools/pack.mjs            → 便携版 + 安装版（dist/PMXChat-<version>-portable.exe、dist/PMXChat-<version>-setup.exe）
+//       node tools/pack.mjs --portable → 只打便携版
+//       node tools/pack.mjs --nsis     → 只打 NSIS 安装版
 //       node tools/pack.mjs --dir      → 免压缩目录 dist/win-unpacked/PMXChat.exe
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,7 +29,14 @@ const WINPACKAGER_JS = path.join(ROOT, 'node_modules', 'app-builder-lib', 'out',
 
 const args = process.argv.slice(2);
 const dirOnly = args.includes('--dir');
-const builderArgs = dirOnly ? ['--win', 'dir', '--x64'] : ['--win', 'portable', '--x64'];
+// 未指定目标时默认「便携版 + NSIS 安装版」都打
+const targets = dirOnly
+  ? ['dir']
+  : args.includes('--nsis')
+    ? ['nsis']
+    : args.includes('--portable')
+      ? ['portable']
+      : ['portable', 'nsis'];
 
 const baseEnv = {
   ...process.env,
@@ -38,8 +47,12 @@ const baseEnv = {
 };
 
 function runBuilder(extraEnv = {}) {
-  const r = spawnSync(process.execPath, [CLI, ...builderArgs], { cwd: ROOT, stdio: 'inherit', env: { ...baseEnv, ...extraEnv } });
-  return r.status ?? 1;
+  for (const target of targets) {
+    console.log(`[pack] electron-builder --win ${target} --x64`);
+    const r = spawnSync(process.execPath, [CLI, '--win', target, '--x64'], { cwd: ROOT, stdio: 'inherit', env: { ...baseEnv, ...extraEnv } });
+    if ((r.status ?? 1) !== 0) return r.status ?? 1;
+  }
+  return 0;
 }
 
 /** 在缓存里找一个已解压好、带 rcedit-x64.exe 的 winCodeSign 目录 */
