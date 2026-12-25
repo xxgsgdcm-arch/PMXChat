@@ -24,7 +24,7 @@
 - **动作协议**：AI 回复里的 `[action:wave]`、`[emotion:happy]` 等内联标签在流式解析中被剥离（不显示、不朗读），转成动作/表情；外部程序可通过 `POST /api/action` 驱动。详见 [docs/ACTION_PROTOCOL.md](docs/ACTION_PROTOCOL.md)
 - **对话（AstrBot）**：本软件作为 OneBot v11「实现端（虚拟 QQ 账号）」，通过 WebSocket 连接 AstrBot 的 aiocqhttp 反向 WS；网页里说的话作为 QQ 消息上报给 AstrBot，AstrBot 的回复进入聊天气泡、TTS 与动作解析
 - **AstrBot 响应慢优化**：WebSocket 关闭压缩（`perMessageDeflate:false`）、`TCP_NODELAY` + 15s keep-alive；断线后从 300ms 起指数退避重连（300 → 600 → 1200 → 2400 → 3000ms，原来固定 3 秒）；记录并广播 AstrBot 处理耗时 `lastLatencyMs`（日志 + 性能面板实时显示）
-- **AstrBot 中转加速插件（一键添加）**：给 AstrBot 装一个小插件 `astrbot_plugin_pmxchat_bridge`（源码在 `astrbot_plugin/`）——LLM **刚生成完回复的瞬间**就由插件直接 POST 到 PMXChat 的 `/api/astrbot/relay`，绕开 OneBot 往返、AstrBot「分段回复」每段前 1.5~3.5 秒的随机等待，以及 `breeze_voice` 等插件把回复转成语音导致 PMXChat 只收到 `[语音]` 的问题（推送成功后设置 `_breeze_voice_handled`，并在**最低优先级** `on_decorating_result` 里 `stop_event()` 跳过原发送；推送失败什么都不拦，自动回退原 OneBot 流程）；只对配置的 `user_ids`（默认 `10000`）生效，不影响真实 QQ 好友；每 20 秒向 PMXChat 发心跳。设置 → AstrBot 里点 **「＋ 一键添加插件」**：自动写入插件配置（PMXChat 地址 / 用户 ID / 角色名 / 情绪表 / 动作表）→ 纯 JS 现场打 zip → 用本机 `cmd_config.json` 里的 `dashboard.jwt_secret` 签发 HS256 JWT → 调 AstrBot Dashboard `POST /api/v1/plugins/install/upload` 热安装（旧版走 `/api/plugin/install-upload`），全程不用重启；接口不可用时自动回退为复制文件到 `~/.astrbot/data/plugins/`（已装过则按名热重载）；卡片实时显示「插件在线 · 版本 · 已中转 N 次回复 · 最近 LLM 生成耗时」；中转与 OneBot 两条通道 5 秒内相同文本自动去重只播一次
+- **AstrBot 中转加速插件（一键添加）**：给 AstrBot 装一个小插件 `astrbot_plugin_pmxchat_bridge`（源码在 `astrbot_plugin/`）——LLM **刚生成完回复的瞬间**就由插件直接 POST 到 PMXChat 的 `/api/astrbot/relay`，绕开 OneBot 往返、AstrBot「分段回复」每段前 1.5~3.5 秒的随机等待，以及 `breeze_voice` 等插件把回复转成语音导致 PMXChat 只收到 `[语音]` 的问题（推送成功后设置 `_breeze_voice_handled`，并在**最低优先级** `on_decorating_result` 里 `stop_event()` 跳过原发送；推送失败什么都不拦，自动回退原 OneBot 流程）；只对配置的 `user_ids`（默认 `10000`）生效，不影响真实 QQ 好友；每 20 秒向 PMXChat 发心跳。设置 → AstrBot 里点 **「＋ 一键添加插件」**：自动写入插件配置（PMXChat 地址 / 用户 ID / 角色名 / 情绪表 / 动作表）→ 纯 JS 现场打 zip → 用本机 `cmd_config.json` 里的 `dashboard.jwt_secret` 签发 HS256 JWT → 调 AstrBot Dashboard `POST /api/v1/plugins/install/upload` 热安装（旧版走 `/api/plugin/install-upload`），全程不用重启；接口不可用时自动回退为复制文件到 `~/.astrbot/data/plugins/`（已装过则按名热重载）；卡片实时显示「插件在线 · 版本 · 已中转 N 次回复 · 最近 LLM 生成耗时」；中转与 OneBot 两条通道 5 秒内相同文本自动去重只播一次。点「＋ 一键添加插件」后会弹出**全屏安装加载界面**：背景是 PXC 小姐插画 `web/img/astrbot-slam.jpg`，配文「你的PMXChat正在强兼你的Astrbot」——配文逐字入场、插画缓慢推近、液态玻璃进度胶囊按阶段切换（正在打包插件文件 → 正在唤醒 AstrBot → 正在安装并热加载插件 → 等待插件心跳上线）+ 渐近进度条；完成切绿色 ✓「安装完成 · 插件已上线」/ 需重启切琥珀色「还差最后一步」/ 失败切红色并显示原因，停留一下后淡出回到插件卡片；点击任意处或按 Esc 可跳过等待（安装仍在后台继续，结果照常显示在卡片上）
 - **AI 自动表情（所有接入方式）**：直连 LLM 的系统提示词强化为「自然使用情绪」——写明每种情绪（happy / sad / angry / surprised / shy / think / wink / neutral）的含义与触发场景、给出示例、要求每条回复按语境自然带 1~2 个 `[emotion:...]`；经由 AstrBot 时由中转插件在 `on_llm_request` 末尾注入同样说明；万一模型忘写标签，PMXChat 用本地情绪推断兜底（`server/emotion.mjs`：中文关键词 + emoji 打分、长词加权、同分按外显程度排序，只从配置里存在的情绪中选）——直连 / OneBot / 中转三条路径都生效，聊到开心处角色就会切到开心表情
 - **TTS 低延迟管线**：回复按句切分后**句子级并发 2 路合成、严格按序号保序下发**（第 2 句先合成完也会等第 1 句先播）；首句偏长时在逗号 / 顿号处切短，先出声；Edge TTS 改为**长连接复用池**并在启动 / 保存配置时预热，省去每次合成都重新握手；同一句并发合成自动去重
 - **性能自适应（新老设备差异化）**：启动自动探测 GPU 与屏幕刷新率，分 4 档——**NVIDIA 独显加速 · 高性能独显（AMD 独显 / Apple / Intel Arc）· 均衡（普通核显）· 省电（老核显 / 低配 CPU / 软件渲染）**；档位决定帧率上限（60 / 60 / 60 / 30）、像素比上限（2× / 2× / 1.35× / 1×）、抗锯齿、各向异性过滤（16× / 8× / 4× / 关闭）、粒子预算、CSS 玻璃降级；**自适应分辨率**在持续掉帧时只降内部渲染像素（每轮 −10%，最低 60%），连续 3 个窗口流畅后自动回升；切后台自动暂停渲染；按实测 rAF 刷新率（如 30Hz 远程桌面 / 省电屏）自动修正目标帧率，不会一路降到底
@@ -114,6 +114,14 @@
 ![表情标签清洗](docs/screenshots/v9-tagsclean.png)
 ![久未说话主动开口](docs/screenshots/v9-idle-talk.png)
 ![对话设置-久未说话主动开口](docs/screenshots/v9-idle-settings.png)
+
+**v10：中转插件安装加载界面**（点「＋ 一键添加插件」后全屏展示：背景插画 `web/img/astrbot-slam.jpg`，配文「你的PMXChat正在强兼你的Astrbot」；逐字入场 + 缓慢推近的插画 + 液态玻璃进度胶囊（打包插件文件 → 唤醒 AstrBot → 安装并热加载 → 等待插件心跳上线）+ 渐近进度条；完成后切绿色 ✓ 完成态停一下再淡出；点击任意处 / Esc 可跳过等待，安装在后台继续）：
+
+![安装加载界面-打包插件](docs/screenshots/v10-install-loading.png)
+![安装加载界面-安装并热加载](docs/screenshots/v10-install-step.png)
+![安装加载界面-完成态](docs/screenshots/v10-install-done.png)
+![安装完成后回到插件卡片](docs/screenshots/v10-install-card.png)
+![安装加载界面-需要再确认（示例）](docs/screenshots/v10-install-err.png)
 
 ## 快速开始
 
@@ -326,12 +334,13 @@ pmxchat/
 ├─ web/                    前端（无打包，原生 ES Module）
 │  ├─ index.html / css/app.css / favicon.svg
 │  ├─ img/pxc.jpg          看板娘 PMXChat小姐（PXC小姐）背景图（开启动画 + 关于页）
+│  ├─ img/astrbot-slam.jpg 中转插件安装加载界面背景插画（「你的PMXChat正在强兼你的Astrbot」）
 │  ├─ js/viewer.js         three.js 舞台：模型加载、VMD 动作、morph/表情/眨眼、字对口型、眼球与头部跟随（支持摄像头注视覆盖）、镜头、导入场景（GLTFLoader）
 │  ├─ js/lipsync.js        字对口型：文本 → 逐字元音口型时间轴（汉字韵母归类 / 假名 / 英文 / 标点停顿）
 │  ├─ js/camfollow.js      摄像头人脸跟随：getUserMedia → 80×60 画布 → 原生 FaceDetector 或肤色连通域质心 → 镜像注视坐标 → 平滑输出
 │  ├─ js/perf.js           GPU 探测与性能档位：NVIDIA / 高性能 / 均衡 / 省电判定、短名、原生 GPU 信息合并
 │  ├─ js/audio.js          TTS 播放队列（WebAudio + 实时音量）与语音输入
-│  ├─ js/main.js           SSE 事件、聊天、设置、上传、动作执行、外观运行时（开启动画 / 液态玻璃 / 边缘栏）、性能运行时（档位 / 面板 / HUD）、摄像头跟随、主动搭话消息、场景管理
+│  ├─ js/main.js           SSE 事件、聊天、设置、上传、动作执行、外观运行时（开启动画 / 液态玻璃 / 边缘栏）、性能运行时（档位 / 面板 / HUD）、摄像头跟随、主动搭话消息、中转插件安装加载界面、场景管理
 │  └─ vendor/three/        从 node_modules/three@0.169.0 复制的 MMD 相关模块（含 GLTFLoader / BufferGeometryUtils）
 ├─ electron/               Electron 主进程与预加载（main.js + preload.cjs）
 ├─ astrbot_plugin/
@@ -379,6 +388,8 @@ node tools/e2e_mock.mjs         # 终端 B：自动起 mock LLM 与 mock AstrBot
 - 久未说话主动开口：`idleSeconds=40` 时不动；改成 15 秒后立即触发（`/api/state` 的 `idleTalk.prompts=1, lastSource:"preset"`），聊天框出现「在吗？怎么突然不说话了呀？」+「主动开口」标注、舞台字幕同步显示，达到 `maxPrompts` 后 `nextPromptAt:null` 不再打扰
 - 截图见 `docs/screenshots/v9-*.png`
 
+**v10 实测（Electron 真机窗口，隔离的 `PMXCHAT_HOME`）**：点「＋ 一键添加插件」→ 全屏加载界面立刻出现（`#bridge-install-screen.show`，背景图 `/img/astrbot-slam.jpg` 加载成功，配文逐字渲染为「你的PMXChat正在强兼你的Astrbot」）；接口拦截延迟 14s 时依次实测到 4 个阶段：`正在打包插件文件… 33%` → `正在安装并热加载插件… 75%` → `等待插件心跳上线… 88%` → 返回后切完成态 `安装完成 · 插件已上线 100%`（绿色 ✓ + 结果文案）→ 自动淡出回到卡片，卡片结果与 toast 正常、按钮恢复可点；中途点击任意处 → 约 0.8s 内隐藏且不阻塞，接口返回后不再弹出；接口失败/需重启分支切琥珀色「安装完成 · 还差最后一步」并显示原因。全程无页面报错。截图见 `docs/screenshots/v10-*.png`
+
 ## 打包成 exe（Windows 便携版）
 
 已配好 electron-builder，一条命令出单文件 exe（自带 Electron 运行时，**目标电脑无需安装 Node**）：
@@ -387,11 +398,11 @@ node tools/e2e_mock.mjs         # 终端 B：自动起 mock LLM 与 mock AstrBot
 npm install            # 首次会下载 Electron（约 110MB）；国内网络可先设置镜像：
 #   $env:ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/"
 #   $env:ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-builder-binaries/"
-npm run dist           # 产物：dist/PMXChat-1.2.0-portable.exe（约 72MB）
+npm run dist           # 产物：dist/PMXChat-1.3.0-portable.exe（约 72MB）
 npm run dist:dir       # 只生成免压缩目录 dist/win-unpacked/PMXChat.exe，调试用、更快
 ```
 
-双击 `PMXChat-1.2.0-portable.exe` 即可：自动启动内置服务并弹出应用窗口（窗口内就是同一套界面；同时浏览器访问 `http://127.0.0.1:8765` 也能用这一份实例）。
+双击 `PMXChat-1.3.0-portable.exe` 即可：自动启动内置服务并弹出应用窗口（窗口内就是同一套界面；同时浏览器访问 `http://127.0.0.1:8765` 也能用这一份实例）。
 
 打包版的目录约定（与源码运行的区别）：
 

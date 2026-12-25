@@ -1,6 +1,6 @@
 {
   "name": "pmxchat",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "PMX/VMD 虚拟角色 AI 聊天软件：让 OpenAI 兼容 API 或 AstrBot 拥有一个会说话、会做表情和动作的 3D 身体（TTS / ASR 实时语音对话）",
   "type": "module",
   "private": true,

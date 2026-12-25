@@ -1243,3 +1243,164 @@ html[data-perf="eco"] .dock-card,
 html[data-perf="eco"] .msg-bubble { animation: none !important; }
 html[data-perf="eco"] .dock-card::after { display: none !important; }
 html[data-perf="eco"] .stage-bg-glow { display: none; }
+
+/* ============================================================
+   AstrBot 中转插件安装加载界面（v10）：点「＋ 一键添加插件」时全屏展示
+   背景 = web/img/astrbot-slam.jpg（PXC 小姐 & 蓝发少女插画），配文 =「你的PMXChat正在强兼你的Astrbot」
+   ============================================================ */
+.bi-screen {
+  position: fixed; inset: 0; z-index: 1200;
+  display: flex; align-items: stretch; justify-content: center;
+  overflow: hidden; cursor: pointer; user-select: none;
+  font-family: var(--font); color: #f4f7ff; background: #0a0e22;
+  opacity: 0; transition: opacity .38s ease;
+}
+.bi-screen.hidden { display: none !important; }
+.bi-screen.show { opacity: 1; }
+.bi-screen.leaving { opacity: 0; pointer-events: none; transition: opacity .46s ease; }
+.bi-screen * { box-sizing: border-box; }
+
+/* 背景插画：铺满 + 缓慢推近（Ken Burns） */
+.bi-photo {
+  position: absolute; inset: -4%; pointer-events: none;
+  background: #eef0fb url('../img/astrbot-slam.jpg') center 24% / cover no-repeat;
+  transform-origin: 54% 40%; will-change: transform;
+  filter: saturate(1.07) contrast(1.02);
+}
+.bi-screen.show .bi-photo { animation: biKenBurns 10s cubic-bezier(.25,.1,.25,1) both; }
+@keyframes biKenBurns { 0% { transform: scale(1.015) translate3d(0,0,0); } 100% { transform: scale(1.125) translate3d(-1.6%,-1.4%,0); } }
+
+/* 柔光层 + 压暗层（保正文可读） */
+.bi-glow {
+  position: absolute; inset: 0; pointer-events: none; mix-blend-mode: soft-light;
+  background:
+    radial-gradient(52% 44% at 28% 22%, rgba(255,255,255,.5), transparent 70%),
+    radial-gradient(44% 38% at 78% 60%, rgba(150,178,255,.34), transparent 72%);
+  animation: biGlowPulse 5.6s ease-in-out infinite alternate;
+}
+@keyframes biGlowPulse { from { opacity: .72; } to { opacity: 1; } }
+.bi-scrim {
+  position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(130% 100% at 50% 30%, rgba(10,14,40,0) 44%, rgba(9,12,34,.4) 100%),
+    linear-gradient(180deg, rgba(10,14,38,.34) 0%, rgba(10,14,38,0) 16%, rgba(10,14,38,0) 44%, rgba(10,14,38,.58) 68%, rgba(7,9,26,.94) 100%);
+}
+
+/* 旋转光束（液态玻璃的流光感） */
+.bi-rays {
+  position: absolute; left: 50%; top: 40%; width: 180vmax; height: 180vmax; margin: -90vmax 0 0 -90vmax;
+  pointer-events: none; opacity: .2; mix-blend-mode: screen;
+  background: conic-gradient(from 0deg, transparent 0deg, rgba(255,255,255,.62) 12deg, transparent 30deg, transparent 68deg, rgba(178,204,255,.55) 84deg, transparent 104deg, transparent 158deg, rgba(255,198,236,.55) 176deg, transparent 196deg, transparent 248deg, rgba(172,216,255,.5) 266deg, transparent 286deg);
+  -webkit-mask-image: radial-gradient(circle, transparent 0 20%, #000 36%, transparent 66%);
+  mask-image: radial-gradient(circle, transparent 0 20%, #000 36%, transparent 66%);
+  animation: biRays 30s linear infinite;
+}
+@keyframes biRays { to { transform: rotate(360deg); } }
+
+/* 星光点缀 */
+.bi-sparkles { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.bi-sparkles i { position: absolute; font-style: normal; line-height: 1; color: #fff; opacity: 0; filter: drop-shadow(0 1px 5px rgba(40,30,90,.6)); text-shadow: 0 0 12px rgba(180,210,255,.95), 0 0 26px rgba(255,170,225,.7); animation: biTwinkle 2.9s ease-in-out infinite; }
+.bi-sparkles i:nth-child(1) { top: 17%; left: 10%; font-size: 24px; animation-delay: .2s; }
+.bi-sparkles i:nth-child(2) { top: 9%; left: 56%; font-size: 15px; animation-delay: .7s; }
+.bi-sparkles i:nth-child(3) { top: 28%; left: 84%; font-size: 22px; animation-delay: 1.1s; }
+.bi-sparkles i:nth-child(4) { top: 44%; left: 5%; font-size: 14px; animation-delay: 1.6s; }
+.bi-sparkles i:nth-child(5) { top: 42%; left: 91%; font-size: 13px; animation-delay: .45s; }
+.bi-sparkles i:nth-child(6) { top: 60%; left: 79%; font-size: 12px; animation-delay: 2.0s; }
+.bi-sparkles i:nth-child(7) { top: 47%; left: 22%; font-size: 12px; animation-delay: 1.35s; }
+@keyframes biTwinkle {
+  0%, 100% { opacity: 0; transform: translateY(8px) scale(.55) rotate(-22deg); }
+  38% { opacity: 1; transform: translateY(-7px) scale(1.14) rotate(12deg); }
+  70% { opacity: .55; transform: translateY(-14px) scale(.9) rotate(28deg); }
+}
+
+/* 顶部徽章（深色液态玻璃胶囊） */
+.bi-top { position: absolute; top: 22px; left: 26px; right: 26px; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 12px; pointer-events: none; }
+.bi-badge {
+  display: inline-flex; align-items: center; gap: 8px; padding: 7px 15px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 600; letter-spacing: .6px; color: #f3f7ff;
+  background: linear-gradient(150deg, rgba(255,255,255,.24), rgba(255,255,255,.06)), rgba(12,16,42,.56);
+  border: 1px solid rgba(255,255,255,.32);
+  box-shadow: 0 10px 28px rgba(16,22,64,.32), inset 0 1px 0 rgba(255,255,255,.42);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3);
+}
+.bi-badge em { font-style: normal; opacity: .6; font-weight: 400; }
+.bi-badge .bi-logo { background: linear-gradient(135deg, #9fd2ff, #c9b1ff 55%, #ffb4df); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; font-size: 14px; filter: drop-shadow(0 0 6px rgba(170,200,255,.7)); }
+.bi-badge.ghost { font-family: "Cascadia Code", Consolas, monospace; font-size: 11px; font-weight: 400; letter-spacing: .2px; color: rgba(232,240,255,.86); background: rgba(12,16,42,.42); }
+
+/* 主体：底部居中 —— 配文 + 进度 */
+.bi-content { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 0 28px 8.2vh; text-align: center; }
+.bi-caption { position: relative; max-width: 94vw; filter: drop-shadow(0 0 22px rgba(150,180,255,.3)); animation: biCapGlow 3.4s ease-in-out infinite alternate; }
+@keyframes biCapGlow { from { filter: drop-shadow(0 0 18px rgba(150,180,255,.22)); } to { filter: drop-shadow(0 0 34px rgba(180,160,255,.55)); } }
+.bi-cap-main { display: inline-block; font-size: clamp(26px, 4.3vw, 58px); font-weight: 900; letter-spacing: .035em; line-height: 1.16; white-space: nowrap; }
+.bi-cap-main span {
+  display: inline-block; opacity: 0; transform: translateY(22px) scale(.82) rotate(2deg);
+  background: linear-gradient(180deg, #ffffff 8%, #ffe6f6 46%, #c2dcff 94%);
+  -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 3px 14px rgba(6,8,26,.7)) drop-shadow(0 0 20px rgba(150,185,255,.5));
+}
+/* 入场动画挂在 .show 上：每次打开界面都会从头逐字入场 */
+.bi-screen.show .bi-cap-main span { animation: biCapIn .62s cubic-bezier(.16,1.25,.3,1) both; animation-delay: calc(var(--i, 0) * 42ms + .26s); }
+.bi-cap-main span.sp { width: .32em; }
+@keyframes biCapIn { 0% { opacity: 0; transform: translateY(22px) scale(.82) rotate(2deg); } 100% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); } }
+
+/* 阶段胶囊：进度圈 + 步骤文字 + 百分比 */
+.bi-step {
+  position: relative; display: inline-flex; align-items: center; gap: 10px; margin-top: 4px;
+  padding: 9px 24px 9px 16px; border-radius: 999px; font-size: 13.5px; letter-spacing: .4px; color: #eaf1ff;
+  background: linear-gradient(150deg, rgba(255,255,255,.22), rgba(255,255,255,.05)), rgba(16,22,58,.66);
+  border: 1px solid rgba(255,255,255,.28);
+  box-shadow: 0 12px 32px rgba(4,6,22,.5), inset 0 1px 0 rgba(255,255,255,.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.35); backdrop-filter: blur(16px) saturate(1.35);
+  opacity: 0; transform: translateY(12px); transition: opacity .45s ease, transform .45s ease;
+}
+.bi-screen.show .bi-step { opacity: 1; transform: none; transition-delay: .82s; }
+.bi-spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(255,255,255,.22); border-top-color: #8fd2ff; border-right-color: #c9a8ff; animation: biSpin .8s linear infinite; flex: none; }
+@keyframes biSpin { to { transform: rotate(360deg); } }
+.bi-tick { display: none; width: 20px; height: 20px; border-radius: 50%; place-items: center; font-size: 12px; font-weight: 900; color: #07122a; background: linear-gradient(135deg, #8ff5c0, #5fd0ff); box-shadow: 0 0 14px rgba(110,240,180,.6); flex: none; }
+.bi-step-text { white-space: nowrap; max-width: 62vw; overflow: hidden; text-overflow: ellipsis; }
+.bi-step-pct { font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; font-weight: 700; color: #bfe0ff; min-width: 34px; text-align: right; }
+.bi-screen[data-state="ok"] .bi-spinner { display: none; }
+.bi-screen[data-state="ok"] .bi-tick { display: inline-grid; }
+.bi-screen[data-state="ok"] .bi-step-text { color: #c9ffe9; }
+.bi-screen[data-state="warn"] .bi-spinner { display: none; }
+.bi-screen[data-state="warn"] .bi-tick { display: inline-grid; background: linear-gradient(135deg, #ffe09a, #ffb066); box-shadow: 0 0 14px rgba(255,190,110,.55); }
+.bi-screen[data-state="warn"] .bi-step-text { color: #ffe1b0; }
+.bi-screen[data-state="err"] .bi-spinner { display: none; }
+.bi-screen[data-state="err"] .bi-tick { display: inline-grid; background: linear-gradient(135deg, #ffa8a8, #ff6b81); box-shadow: 0 0 14px rgba(255,120,140,.55); }
+.bi-screen[data-state="err"] .bi-step-text { color: #ffc0c6; }
+
+/* 进度条 */
+.bi-bar { width: min(420px, 74vw); height: 5px; border-radius: 99px; background: rgba(255,255,255,.15); overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); opacity: 0; transform: translateY(12px); transition: opacity .45s ease, transform .45s ease; }
+.bi-screen.show .bi-bar { opacity: 1; transform: none; transition-delay: .94s; }
+.bi-bar i { display: block; width: 0%; height: 100%; border-radius: 99px; position: relative; overflow: hidden; background: linear-gradient(90deg, #6ea8ff, #a48cff 52%, #ff8fc7); box-shadow: 0 0 16px rgba(140,170,255,.85); transition: width .26s ease; }
+.bi-bar i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.8), transparent); transform: translateX(-100%); animation: biBarSheen 1.15s linear infinite; }
+@keyframes biBarSheen { to { transform: translateX(100%); } }
+.bi-screen[data-state="ok"] .bi-bar i { background: linear-gradient(90deg, #6ef0b4, #57c7ff 52%, #a78bfa); }
+.bi-screen[data-state="warn"] .bi-bar i { background: linear-gradient(90deg, #ffd58a, #ffab6b); }
+
+/* 完成 / 失败提示行 */
+.bi-result { min-height: 20px; font-size: 13px; letter-spacing: .3px; color: #dbe6ff; opacity: 0; transition: opacity .4s ease .08s; text-shadow: 0 1px 8px rgba(4,6,20,.8); max-width: min(720px, 88vw); }
+.bi-screen[data-state] .bi-result { opacity: 1; }
+.bi-screen[data-state="ok"] .bi-result { color: #a9f7d2; }
+.bi-screen[data-state="warn"] .bi-result { color: #ffe0a8; }
+.bi-screen[data-state="err"] .bi-result { color: #ffb6bd; }
+
+.bi-skip { position: absolute; right: 28px; bottom: 22px; z-index: 4; font-size: 11.5px; letter-spacing: 1.1px; color: rgba(222,232,255,.62); transition: opacity .5s ease .9s, color .2s ease; }
+.bi-screen:hover .bi-skip { color: #fff; }
+.bi-top, .bi-skip { opacity: 0; }
+.bi-screen.show .bi-top { opacity: 1; transition: opacity .55s ease .12s; }
+.bi-screen.show .bi-skip { opacity: 1; }
+.bi-screen[data-state] .bi-skip { opacity: 0; transition: opacity .25s ease; }
+
+/* 老设备省电档：关掉光束 / 星光等装饰层 */
+html[data-perf="eco"] .bi-rays, html[data-perf="eco"] .bi-sparkles { display: none; }
+
+@media (max-width: 720px) {
+  .bi-cap-main { white-space: normal; font-size: clamp(24px, 7vw, 40px); }
+  .bi-badge.ghost { display: none; }
+  .bi-skip { left: 0; right: 0; text-align: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bi-photo, .bi-rays, .bi-sparkles i, .bi-cap-main span, .bi-spinner, .bi-bar i::after, .bi-glow, .bi-caption { animation: none !important; }
+  .bi-cap-main span { opacity: 1 !important; transform: none !important; }
+}

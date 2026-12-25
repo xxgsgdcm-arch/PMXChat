@@ -972,6 +972,114 @@ async function refreshBridge() {
   } catch { /* 旧版服务端没有该接口时忽略 */ }
 }
 
+// ------------------------------------------------------------ 中转插件安装加载界面（全屏插画 + 配文）
+// 点「＋ 一键添加插件」时展示：背景插画 web/img/astrbot-slam.jpg，配文「你的PMXChat正在强兼你的Astrbot」。
+// 阶段文字按时间推进 + 进度条渐近逼近；接口返回后切完成态停留一下再淡出；点击任意处 / Esc 可跳过等待（安装在后台继续）。
+const BRIDGE_SCREEN_STEPS = [
+  [0, '正在打包插件文件…'],
+  [1500, '正在唤醒 AstrBot…'],
+  [3400, '正在安装并热加载插件…'],
+  [6200, '等待插件心跳上线…'],
+];
+const BRIDGE_SCREEN_MIN_MS = 2300;
+let bridgeScreenCtl = null;
+
+function ensureBridgeScreen() {
+  const el = $('#bridge-install-screen');
+  if (!el) return null;
+  if (!el.dataset.ready) {
+    // 配文逐字拆分：每个字独立入场（CSS 用 --i 做错峰延迟；空格保留宽度）
+    const cap = el.querySelector('#bi-cap-main');
+    if (cap) {
+      const text = cap.textContent || '';
+      cap.textContent = '';
+      [...text].forEach((ch, i) => {
+        const s = document.createElement('span');
+        if (ch === ' ') { s.className = 'sp'; s.textContent = '\u00a0'; }
+        else s.textContent = ch;
+        s.style.setProperty('--i', String(i));
+        cap.appendChild(s);
+      });
+    }
+    el.addEventListener('click', () => { if (bridgeScreenCtl) bridgeScreenCtl.skip(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && bridgeScreenCtl) bridgeScreenCtl.skip(); });
+    el.dataset.ready = '1';
+  }
+  return el;
+}
+
+function openBridgeInstallScreen() {
+  const el = ensureBridgeScreen();
+  if (!el) return { finish: async () => {}, skip: () => {} };
+  const stepEl = el.querySelector('#bi-step-text');
+  const pctEl = el.querySelector('#bi-step-pct');
+  const barEl = el.querySelector('#bi-bar-fill');
+  const resultEl = el.querySelector('#bi-result');
+  const tickEl = el.querySelector('#bi-tick');
+  const t0 = performance.now();
+  let closed = false;
+  let timer = 0;
+
+  // 重新触发入场动画：先摘掉 show（及上次的 leaving / 完成态）→ 强制 reflow → 再加回 show
+  el.classList.remove('hidden', 'leaving', 'show');
+  el.dataset.state = '';
+  resultEl.textContent = '';
+  stepEl.textContent = BRIDGE_SCREEN_STEPS[0][1];
+  pctEl.textContent = '0%';
+  barEl.style.width = '0%';
+  void el.offsetWidth;
+  el.classList.add('show');
+  el.removeAttribute('aria-hidden');
+
+  const paint = () => {
+    const ms = performance.now() - t0;
+    let label = BRIDGE_SCREEN_STEPS[0][1];
+    for (const [at, text] of BRIDGE_SCREEN_STEPS) if (ms >= at) label = text;
+    if (stepEl.textContent !== label) stepEl.textContent = label;
+    const pct = Math.min(92, Math.round(92 * (1 - Math.exp(-ms / 2300))));
+    pctEl.textContent = pct + '%';
+    barEl.style.width = pct + '%';
+  };
+  paint();
+  timer = setInterval(paint, 110);
+
+  const hide = async () => {
+    if (closed) return;
+    closed = true;
+    clearInterval(timer);
+    el.classList.remove('show');
+    el.classList.add('leaving');
+    await new Promise((r) => setTimeout(r, 480));
+    el.classList.add('hidden');
+    el.classList.remove('leaving', 'show');
+    el.dataset.state = '';
+    el.setAttribute('aria-hidden', 'true');
+    if (bridgeScreenCtl === ctl) bridgeScreenCtl = null;
+  };
+
+  const ctl = {
+    skip() { if (!closed) hide(); },
+    /** 接口返回后调用：kind = 'ok' | 'warn' | 'err'，text 显示在配文下方 */
+    async finish(kind, text) {
+      if (closed) return;
+      clearInterval(timer);
+      el.dataset.state = kind === 'ok' ? 'ok' : kind === 'warn' ? 'warn' : 'err';
+      tickEl.textContent = kind === 'ok' ? '✓' : kind === 'warn' ? '!' : '✕';
+      stepEl.textContent = kind === 'ok' ? '安装完成 · 插件已上线' : kind === 'warn' ? '安装完成 · 还差最后一步' : '安装没有成功';
+      resultEl.textContent = text || '';
+      pctEl.textContent = '100%';
+      barEl.style.width = '100%';
+      const elapsed = performance.now() - t0;
+      const hold = kind === 'ok' ? 950 : 1200;
+      const wait = Math.max(0, BRIDGE_SCREEN_MIN_MS - elapsed) + hold;
+      await new Promise((r) => setTimeout(r, wait));
+      await hide();
+    },
+  };
+  bridgeScreenCtl = ctl;
+  return ctl;
+}
+
 async function installBridge() {
   const btn = $('#btn-bridge-install');
   const out = $('#bridge-result');
@@ -979,6 +1087,7 @@ async function installBridge() {
   out.className = 'test-result';
   out.textContent = '正在打包插件并安装到 AstrBot…';
   btn.disabled = true;
+  const screen = openBridgeInstallScreen();
   try {
     const r = await api('/api/astrbot/bridge/install', { method: 'POST', body: {} });
     if (r.bridge) state.astrbotBridge = r.bridge;
@@ -987,20 +1096,24 @@ async function installBridge() {
       out.className = 'test-result ok';
       out.textContent = `✓ 插件已${r.mode === 'api' ? '安装并热加载' : '更新'}并上线！AstrBot 回复现在会直达 PMXChat`;
       toast('中转加速插件已上线 ✓', 'ok');
+      await screen.finish('ok', 'astrbot_plugin_pmxchat_bridge 已安装并上线 · AstrBot 回复直达 PMXChat');
     } else if (r.mode === 'api' || r.reloaded) {
       out.className = 'test-result ok';
       out.textContent = '✓ 已安装，但暂未收到插件心跳：请确认 AstrBot 已启用 aiocqhttp 消息平台，稍等几秒状态会自动刷新';
       toast('插件已安装，等待上线…', 'info', 4200);
       setTimeout(() => { refreshBridge(); }, 2500);
+      await screen.finish('ok', '插件已安装并热加载 · 正在等待插件心跳上线…');
     } else {
       out.className = 'test-result err';
       out.textContent = `⚠ ${r.note || '插件文件已复制，需要重启 AstrBot 后生效'}${r.apiError ? `（接口安装失败原因：${r.apiError}）` : ''}`;
       toast('插件已写入，请重启 AstrBot 生效', 'warn', 5200);
+      await screen.finish('warn', r.note || '插件文件已写入，重启 AstrBot 后生效');
     }
   } catch (e) {
     out.className = 'test-result err';
     out.textContent = '✗ ' + e.message;
     toast(e.message, 'error', 5200);
+    await screen.finish('err', '安装失败：' + e.message);
   } finally {
     btn.disabled = false;
   }

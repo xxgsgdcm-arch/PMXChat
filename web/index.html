@@ -854,6 +854,33 @@
 
   <div id="toast-wrap"></div>
 </div>
+
+<!-- AstrBot 中转插件安装加载界面：点「＋ 一键添加插件」时全屏展示（背景图 web/img/astrbot-slam.jpg，点击任意处 / Esc 可跳过等待） -->
+<div id="bridge-install-screen" class="bi-screen hidden" role="dialog" aria-modal="true" aria-label="正在为 AstrBot 安装中转插件" data-state="">
+  <div class="bi-photo" aria-hidden="true"></div>
+  <div class="bi-glow" aria-hidden="true"></div>
+  <div class="bi-scrim" aria-hidden="true"></div>
+  <div class="bi-rays" aria-hidden="true"></div>
+  <div class="bi-sparkles" aria-hidden="true"><i>✦</i><i>✧</i><i>✦</i><i>✧</i><i>✦</i><i>✧</i><i>✦</i></div>
+  <div class="bi-top">
+    <span class="bi-badge"><b class="bi-logo">✦</b><b>PMXChat</b><em>×</em><b>AstrBot</b></span>
+    <span class="bi-badge ghost">astrbot_plugin_pmxchat_bridge</span>
+  </div>
+  <div class="bi-content">
+    <div class="bi-caption" aria-label="你的PMXChat正在强兼你的Astrbot">
+      <span class="bi-cap-main" id="bi-cap-main">你的PMXChat正在强兼你的Astrbot</span>
+    </div>
+    <div class="bi-step">
+      <span class="bi-spinner" aria-hidden="true"></span>
+      <span class="bi-tick" id="bi-tick" aria-hidden="true">✓</span>
+      <span class="bi-step-text" id="bi-step-text">正在打包插件文件…</span>
+      <span class="bi-step-pct" id="bi-step-pct">0%</span>
+    </div>
+    <div class="bi-bar"><i id="bi-bar-fill"></i></div>
+    <div class="bi-result" id="bi-result"></div>
+  </div>
+  <div class="bi-skip">点击任意处跳过等待（安装仍在后台继续）</div>
+</div>
 <script type="module" src="/js/main.js"></script>
 </body>
 </html>

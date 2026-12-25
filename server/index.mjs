@@ -23,7 +23,7 @@ import {
   scanAssets, motionNames, emotionNames, saveUpload, saveModelInfo, getModelInfo, safeJoin,
 } from './assets.mjs';
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const IS_MAIN = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 let config = loadConfig();
