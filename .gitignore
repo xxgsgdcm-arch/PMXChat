@@ -1,0 +1,8 @@
+node_modules/
+data/config.json
+data/modelinfo.json
+assets/cache/
+dist/
+*.log
+.DS_Store
+Thumbs.db

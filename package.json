@@ -1,0 +1,80 @@
+{
+  "name": "pmxchat",
+  "version": "1.2.0",
+  "description": "PMX/VMD 虚拟角色 AI 聊天软件：让 OpenAI 兼容 API 或 AstrBot 拥有一个会说话、会做表情和动作的 3D 身体（TTS / ASR 实时语音对话）",
+  "type": "module",
+  "private": true,
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "node server/index.mjs",
+    "dev": "node server/index.mjs",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "fixture": "node tools/make_fixture.mjs",
+    "icon": "node tools/make_icon.mjs",
+    "electron": "electron electron/main.js",
+    "dist": "node tools/pack.mjs",
+    "dist:dir": "node tools/pack.mjs --dir"
+  },
+  "author": "PMXChat",
+  "keywords": [
+    "pmx",
+    "vmd",
+    "mmd",
+    "astrbot",
+    "onebot",
+    "tts",
+    "ai-avatar",
+    "chat"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "msedge-tts": "^2.1.1",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "electron": "^35.7.5",
+    "electron-builder": "^25.1.8",
+    "playwright-core": "^1.66.1",
+    "three": "^0.169.0"
+  },
+  "build": {
+    "appId": "com.pmxchat.app",
+    "productName": "PMXChat",
+    "copyright": "Copyright © 2026 PMXChat",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "server/**/*",
+      "web/**/*",
+      "assets/models/**/*",
+      "assets/motions/**/*",
+      "astrbot_plugin/**/*",
+      "package.json",
+      "!assets/cache/**",
+      "!**/*.map"
+    ],
+    "asar": true,
+    "npmRebuild": false,
+    "electronLanguages": [
+      "zh-CN",
+      "en-US"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "PMXChat-${version}-portable.exe"
+    }
+  }
+}

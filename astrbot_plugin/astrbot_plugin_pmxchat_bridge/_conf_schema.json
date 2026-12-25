@@ -1,0 +1,60 @@
+{
+  "enable": {
+    "type": "bool",
+    "default": true,
+    "description": "总开关：启用 PMXChat 中转加速（回复直达 + 表情提示词）",
+    "hint": "关闭后本插件不做任何事，AstrBot 按原方式通过 OneBot 发送回复"
+  },
+  "pmxchat_url": {
+    "type": "string",
+    "default": "http://127.0.0.1:8765",
+    "description": "PMXChat 本地服务地址",
+    "hint": "在 PMXChat 里点「一键添加插件」时会自动写入当前地址；如手动修改了 PMXChat 端口再改这里"
+  },
+  "user_ids": {
+    "type": "string",
+    "default": "10000",
+    "description": "需要中转的 OneBot 用户 ID（逗号分隔）",
+    "hint": "只对这些用户的消息生效，避免影响真实 QQ 聊天；对应 PMXChat「设置 → AstrBot → 你的 QQ（user_id）」，一键安装时会自动写入"
+  },
+  "platforms": {
+    "type": "string",
+    "default": "aiocqhttp",
+    "description": "生效的消息平台（逗号分隔，* 表示全部）"
+  },
+  "bypass_segmented_reply": {
+    "type": "bool",
+    "default": true,
+    "description": "回复已直达 PMXChat 后，跳过 AstrBot 原来的发送流程",
+    "hint": "跳过「分段回复」每句 1.5~3.5 秒的等待、重复消息与语音转换，由 PMXChat 自己朗读；若推送失败会自动回退到原发送流程"
+  },
+  "skip_other_voice": {
+    "type": "bool",
+    "default": true,
+    "description": "跳过 AstrBot 侧其它插件的语音转换（如 BreezeBlue 语音）",
+    "hint": "让回复保持文字直达 PMXChat，由 PMXChat 的 TTS 朗读并做字对口型，避免「收到 [语音] 却没有字」"
+  },
+  "inject_emotion_prompt": {
+    "type": "bool",
+    "default": true,
+    "description": "向系统提示词注入表情/动作指令，让 AI 自然使用 [emotion:…] 与 [action:…]",
+    "hint": "例如聊到开心处会自动加 [emotion:happy]，打招呼时会加 [action:wave]"
+  },
+  "character_name": {
+    "type": "string",
+    "default": "",
+    "description": "角色名（可选，用于提示词，例如「小光」）"
+  },
+  "emotions": {
+    "type": "string",
+    "default": "happy,sad,angry,surprised,shy,think,wink",
+    "description": "PMXChat 可用的情绪名（逗号分隔）",
+    "hint": "一键安装时会自动同步 PMXChat 当前的情绪表"
+  },
+  "actions": {
+    "type": "string",
+    "default": "wave,nod,shake,bow,clap,jump,dance,stretch,shy",
+    "description": "PMXChat 可用的动作名（逗号分隔）",
+    "hint": "一键安装时会自动同步 PMXChat 内置动作 + 自定义 VMD 动作"
+  }
+}

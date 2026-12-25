@@ -1,0 +1,10 @@
+name: astrbot_plugin_pmxchat_bridge
+display_name: PMXChat 中转加速
+desc: 把 AstrBot 的回复在 LLM 生成完的瞬间直接推送回 PMXChat（绕过 OneBot 分段延迟与语音转换），并自动向系统提示词注入表情/动作指令，让 PMXChat 里的角色自然做表情、做动作。
+version: v1.0.0
+author: PMXChat
+repo: ""
+short_desc: PMXChat 回复直达 + 表情动作提示词
+support_platforms:
+  - aiocqhttp
+astrbot_version: ">=4.26,<5"

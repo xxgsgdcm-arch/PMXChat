@@ -1,0 +1,859 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PMXChat · 虚拟角色 AI 聊天</title>
+  <script>
+    // 首帧前从本地缓存读取外观设置：开启动画（关闭时首帧就不显示）与液态玻璃，避免闪烁
+    (function () {
+      var root = document.documentElement;
+      try {
+        var u = JSON.parse(localStorage.getItem('pmxchat.ui.v1') || '{}') || {};
+        var s = u.splash || {};
+        var g = u.glass || {};
+        root.dataset.splashStyle = ['aurora', 'glass', 'neon', 'minimal'].indexOf(s.style) >= 0 ? s.style : 'aurora';
+        root.dataset.splashDuration = ['short', 'normal', 'long'].indexOf(s.duration) >= 0 ? s.duration : 'normal';
+        if (s.enabled === false) root.dataset.splashOff = '1';
+        var pb = Number(s.photoBlur);
+        if (Number.isFinite(pb)) root.style.setProperty('--splash-photo-blur', Math.min(40, Math.max(0, pb)) + 'px');
+        root.dataset.glass = g.enabled === false ? 'off' : 'on';
+      } catch (e) {
+        root.dataset.splashStyle = 'aurora';
+        root.dataset.splashDuration = 'normal';
+        root.dataset.glass = 'on';
+      }
+    })();
+  </script>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/css/app.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three/three.module.js",
+        "three/addons/": "/vendor/three/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+<!-- ======================= 开启动画（基于应用图标：渐变圆角方块 + 白色四角星） ======================= -->
+<div id="splash" class="splash" role="presentation" title="点击跳过">
+  <div class="splash-photo" aria-hidden="true"></div>
+  <div class="splash-bg">
+    <span class="splash-orb o1"></span>
+    <span class="splash-orb o2"></span>
+    <span class="splash-orb o3"></span>
+    <span class="splash-grid"></span>
+  </div>
+  <div class="splash-stage">
+    <div class="splash-orbit">
+      <span class="splash-ring r1"></span>
+      <span class="splash-ring r2"></span>
+      <span class="splash-ring r3"></span>
+      <span class="splash-spark s1">✦</span>
+      <span class="splash-spark s2">✧</span>
+      <span class="splash-spark s3">✦</span>
+      <span class="splash-spark s4">✧</span>
+      <div class="splash-icon">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
+          <defs>
+            <linearGradient id="splashIconGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#6ea8ff" />
+              <stop offset="0.5" stop-color="#8f7dff" />
+              <stop offset="1" stop-color="#ff8fc7" />
+            </linearGradient>
+            <filter id="splashStarGlow" x="-70%" y="-70%" width="240%" height="240%">
+              <feGaussianBlur stdDeviation="2.2" result="b" />
+              <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+            </filter>
+          </defs>
+          <rect class="splash-icon-bg" x="4" y="4" width="92" height="92" rx="30" fill="url(#splashIconGrad)" />
+          <rect class="splash-icon-gloss" x="10" y="8" width="80" height="40" rx="22" fill="rgba(255,255,255,0.20)" />
+          <path class="splash-star" d="M50 14 C53.2 33.8 66.2 46.8 86 50 C66.2 53.2 53.2 66.2 50 86 C46.8 66.2 33.8 53.2 14 50 C33.8 46.8 46.8 33.8 50 14 Z" fill="#ffffff" filter="url(#splashStarGlow)" />
+        </svg>
+        <span class="splash-shine"></span>
+      </div>
+    </div>
+    <div class="splash-title" aria-label="PMXChat">
+      <span>P</span><span>M</span><span>X</span><span>C</span><span>h</span><span>a</span><span>t</span>
+    </div>
+    <div class="splash-tagline" id="splash-tagline">你的专属虚拟角色，即刻登场</div>
+    <div class="splash-bar"><i id="splash-bar-fill"></i></div>
+    <div class="splash-foot">
+      <span id="splash-step">正在唤醒角色…</span>
+      <span class="splash-dots"><i></i><i></i><i></i></span>
+    </div>
+  </div>
+  <div class="splash-flash"></div>
+  <div class="splash-skip">点击任意处跳过</div>
+  <div class="splash-mascot"><b>PMXChat小姐</b><span>PXC小姐</span></div>
+</div>
+<script>
+  // 首帧就套用缓存里的专属标语
+  (function () {
+    try {
+      var u = JSON.parse(localStorage.getItem('pmxchat.ui.v1') || '{}') || {};
+      var s = u.splash || {};
+      var t = document.getElementById('splash-tagline');
+      if (t && typeof s.tagline === 'string' && s.tagline.trim()) t.textContent = s.tagline.trim();
+    } catch (e) {}
+  })();
+</script>
+<div id="app">
+  <!-- ======================= 3D 舞台 ======================= -->
+  <main id="stage-wrap">
+    <canvas id="stage"></canvas>
+    <div class="stage-bg-glow"></div>
+    <div id="perf-hud" class="perf-hud hidden" aria-live="off"></div>
+
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-logo">✦</span>
+        <span class="brand-name">PMXChat</span>
+      </div>
+      <div class="chips">
+        <span class="chip" id="chip-mode" title="当前对话引擎">直连 LLM</span>
+        <span class="chip" id="chip-astrbot" title="AstrBot 连接状态"><i class="dot"></i><span>AstrBot 未连接</span></span>
+        <span class="chip" id="chip-tts" title="语音合成引擎">TTS</span>
+        <span class="chip chip-btn" id="chip-mic" title="麦克风开关（点击开始 / 结束说话）"><i class="dot"></i><span>麦克风：关</span></span>
+        <span class="chip chip-btn" id="chip-cam" title="摄像头人脸跟随开关（点击开 / 关）"><i class="dot"></i><span>摄像头：关</span></span>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn" id="btn-camera" title="重置镜头">◎</button>
+        <button class="icon-btn" id="btn-settings" title="设置">⚙</button>
+      </div>
+    </header>
+
+    <!-- 舞台侧边栏：动作库（自定义 VMD）+ 材质显示 -->
+    <aside id="stage-dock" class="stage-dock">
+      <section class="dock-card" id="dock-actions">
+        <header class="dock-head">
+          <span class="dock-title">🎞 动作库</span>
+          <button class="dock-toggle" data-dock="dock-actions-body" type="button" title="收起 / 展开">▾</button>
+        </header>
+        <div class="dock-body" id="dock-actions-body">
+          <div class="dock-sub">自定义 VMD 动作 <span class="dock-sub-hint">assets/motions</span></div>
+          <div id="custom-motions" class="dock-list"><span class="dock-empty">还没有自定义动作，点下面上传 .vmd</span></div>
+          <div class="dock-upload-row">
+            <button class="btn ghost small" id="btn-upload-motion" type="button">＋ 上传 .vmd</button>
+            <button class="btn ghost small" id="btn-refresh-motions" type="button">刷新</button>
+          </div>
+          <input type="file" id="file-motion" accept=".vmd" multiple hidden />
+        </div>
+      </section>
+      <section class="dock-card" id="dock-materials">
+        <header class="dock-head">
+          <span class="dock-title">🎨 材质显示</span>
+          <button class="dock-toggle" data-dock="dock-materials-body" type="button" title="收起 / 展开">▾</button>
+        </header>
+        <div class="dock-body" id="dock-materials-body">
+          <div class="dock-materials-actions">
+            <button class="mini-link" id="btn-mat-all" type="button">全部显示</button>
+            <button class="mini-link" id="btn-mat-none" type="button">全部隐藏</button>
+          </div>
+          <div id="material-list" class="mat-list"><span class="dock-empty">载入模型后可开关材质</span></div>
+        </div>
+      </section>
+      <section class="dock-card" id="dock-scene">
+        <header class="dock-head">
+          <span class="dock-title">🌌 场景（.blend）</span>
+          <button class="dock-toggle" data-dock="dock-scene-body" type="button" title="收起 / 展开">▾</button>
+        </header>
+        <div class="dock-body" id="dock-scene-body">
+          <div class="dock-sub">拆包 .blend → 导入场景 <span class="dock-sub-hint">assets/scenes</span></div>
+          <div id="scene-info" class="dock-empty">还没有场景。点下面导入 .blend 文件，直接拆出网格场景（无需安装 Blender）。</div>
+          <div id="scene-list" class="dock-list"></div>
+          <div class="dock-upload-row">
+            <button class="btn ghost small" id="btn-upload-blend" type="button">＋ 导入 .blend</button>
+            <button class="btn ghost small" id="btn-scene-clear" type="button">移除</button>
+          </div>
+          <input type="file" id="file-blend" accept=".blend" hidden />
+          <label class="dock-range-row">
+            <span>场景缩放</span>
+            <input type="range" id="scene-scale" min="0.2" max="3" step="0.05" value="1" />
+            <em id="scene-scale-val">1.00×</em>
+          </label>
+          <label class="switch-row small"><input type="checkbox" id="scene-visible" checked /><span>显示场景</span></label>
+        </div>
+      </section>
+    </aside>
+    <div class="stage-help" id="stage-help">左键旋转 · 摸头：对着头发按住左键左右拖动 · 滚轮缩放 · 中键 / Shift+中键 平移 · WASD 移动 · Q/E 升降 · Shift 加速</div>
+
+    <div id="model-empty" class="model-empty hidden">
+      <div class="empty-card">
+        <div class="empty-icon">🧊</div>
+        <div class="empty-title">还没有载入 PMX / PMD 模型</div>
+        <div class="empty-desc">在「设置 → 角色」里选择模型，或直接上传你的 MMD 模型（.pmx / .pmd 及配套贴图、.vmd 动作）。</div>
+        <div class="empty-actions">
+          <button class="btn primary" id="btn-empty-upload">上传模型文件</button>
+          <button class="btn ghost" id="btn-empty-settings">打开角色设置</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="loading-model" class="loading hidden">
+      <div class="spinner"></div>
+      <div class="loading-text" id="loading-text">正在加载模型…</div>
+    </div>
+
+    <div id="subtitle" class="subtitle hidden"></div>
+
+    <div class="stage-bottom">
+      <div id="action-bar" class="action-bar"></div>
+    </div>
+  </main>
+
+  <!-- ======================= 聊天面板 ======================= -->
+  <aside id="chat-panel">
+    <header class="chat-head">
+      <div class="chat-avatar">✦</div>
+      <div class="chat-title-wrap">
+        <div class="chat-title" id="chat-title">小光</div>
+        <div class="chat-sub" id="chat-sub">在线 · 随时可以聊天</div>
+      </div>
+      <div class="chat-head-actions">
+        <button class="icon-btn small" id="btn-reset" title="清空对话上下文">🗑</button>
+        <button class="icon-btn small" id="btn-collapse" title="收起聊天面板">⟩</button>
+      </div>
+    </header>
+
+    <div id="messages" class="messages" aria-live="polite"></div>
+    <div id="typing" class="typing hidden"><span></span><span></span><span></span><em id="typing-text">对方正在输入…</em></div>
+
+    <footer class="composer">
+      <div class="composer-box">
+        <button class="round-btn" id="btn-mic" title="点击说话（再点一次结束）">🎤</button>
+        <textarea id="input" rows="1" placeholder="和我说点什么吧…（Enter 发送）" title="Enter 发送，Shift+Enter 换行"></textarea>
+        <button class="round-btn primary" id="btn-send" title="发送">➤</button>
+      </div>
+      <div class="composer-hint">
+        <span id="mic-hint" class="hidden">正在听… 再点一次麦克风结束</span>
+        <label class="mic-ctl" title="麦克风声源：Whisper 录音会按所选设备采集；浏览器内置识别使用系统默认麦克风">
+          <span>🎙</span>
+          <select id="sel-mic-device" class="mic-select">
+            <option value="">默认麦克风</option>
+          </select>
+        </label>
+        <button class="link-btn" id="btn-stop">■ 停止说话</button>
+      </div>
+    </footer>
+  </aside>
+  <button id="btn-expand" class="expand-tab hidden" title="展开聊天面板">💬</button>
+
+  <!-- ======================= 设置抽屉 ======================= -->
+  <div id="settings-mask" class="settings-mask hidden"></div>
+  <section id="settings" class="drawer hidden" aria-hidden="true">
+    <header class="drawer-head">
+      <div class="drawer-title">设置</div>
+      <button class="icon-btn" id="btn-settings-close" title="关闭">✕</button>
+    </header>
+    <nav class="tabs" id="settings-tabs">
+      <button class="tab active" data-tab="chat">对话</button>
+      <button class="tab" data-tab="voice">语音</button>
+      <button class="tab" data-tab="astrbot">AstrBot</button>
+      <button class="tab" data-tab="avatar">角色</button>
+      <button class="tab" data-tab="appearance">外观</button>
+      <button class="tab" data-tab="perf">性能</button>
+      <button class="tab" data-tab="about">关于</button>
+    </nav>
+    <div class="drawer-body">
+
+      <!-- 对话 -->
+      <div class="tab-panel active" data-panel="chat">
+        <div class="field">
+          <span class="field-label">对话引擎</span>
+          <div class="segmented" id="seg-mode">
+            <button type="button" data-mode="direct">直连 LLM API</button>
+            <button type="button" data-mode="astrbot">经由 AstrBot</button>
+          </div>
+          <span class="field-hint">直连：本软件直接调用 OpenAI 兼容接口；经由 AstrBot：把你说的话作为 QQ 消息发给 AstrBot，由它的 LLM / 人格 / 插件来回复。</span>
+        </div>
+        <label class="field">
+          <span class="field-label">API Base URL</span>
+          <input type="text" data-path="llm.baseUrl" placeholder="https://api.deepseek.com/v1" spellcheck="false" />
+          <span class="field-hint">任何 OpenAI 兼容接口：DeepSeek、OpenAI、SiliconFlow、OpenRouter、Ollama（http://127.0.0.1:11434/v1）等。</span>
+        </label>
+        <label class="field">
+          <span class="field-label">API Key</span>
+          <input type="password" class="secret" data-path="llm.apiKey" placeholder="sk-…" autocomplete="off" />
+          <span class="field-hint">本地模型服务（Ollama 等）可留空。密钥只保存在本机 data/config.json。</span>
+        </label>
+        <div class="field-row">
+          <label class="field grow">
+            <span class="field-label">模型名称</span>
+            <input type="text" data-path="llm.model" placeholder="deepseek-chat" spellcheck="false" />
+          </label>
+          <label class="field w110">
+            <span class="field-label">温度</span>
+            <div class="range-wrap">
+              <input type="range" min="0" max="2" step="0.1" data-path="llm.temperature" />
+              <span class="range-val" data-val-for="llm.temperature"></span>
+            </div>
+          </label>
+        </div>
+        <div class="field-row">
+          <label class="field grow">
+            <span class="field-label">最大回复 Token</span>
+            <input type="number" data-path="llm.maxTokens" min="16" max="8192" step="1" />
+          </label>
+          <label class="field grow">
+            <span class="field-label">携带上下文轮数</span>
+            <input type="number" data-path="llm.contextTurns" min="0" max="100" step="1" />
+          </label>
+        </div>
+        <label class="field">
+          <span class="field-label">自定义人设（可选）</span>
+          <textarea data-path="llm.systemPrompt" rows="3" placeholder="例如：你是一只傲娇的猫娘，说话带点小脾气……（留空则只用默认的虚拟角色提示词）"></textarea>
+          <span class="field-hint">角色说话规则和动作标签协议会自动附加在后面，无需重复编写。</span>
+        </label>
+        <div class="btn-row">
+          <button class="btn ghost" id="btn-test-llm" type="button">测试连接</button>
+          <span class="test-result" id="llm-test-result"></span>
+        </div>
+
+        <div class="section-title">💬 久未说话主动开口</div>
+        <div class="sub-card">
+          <label class="switch-row"><input type="checkbox" data-path="idleTalk.enabled" /><span>用户太久没说话时，角色主动开口搭话（例如「在吗？怎么突然不说话了呀？」）</span></label>
+          <div class="field-row">
+            <label class="field grow">
+              <span class="field-label">沉默多少秒后开口（15–3600）</span>
+              <input type="number" data-path="idleTalk.idleSeconds" min="15" max="3600" step="5" />
+            </label>
+            <label class="field grow">
+              <span class="field-label">最多连续主动几次（你回话后重新计数，1–10）</span>
+              <input type="number" data-path="idleTalk.maxPrompts" min="1" max="10" step="1" />
+            </label>
+          </div>
+          <label class="switch-row"><input type="checkbox" data-path="idleTalk.useLLM" /><span>优先让 LLM 按人设生成一句（未配置直连 LLM 或失败时用下面的内置台词）</span></label>
+          <label class="field">
+            <span class="field-label">内置台词（每行一句，按顺序轮换）</span>
+            <textarea id="idle-lines" rows="4" spellcheck="false"></textarea>
+            <span class="field-hint">主动搭话会和普通回复一样出现在聊天框，并按情绪标签驱动表情、朗读和口型；只有界面开着、角色没在说话时才会触发，所以不会打断朗读。</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- 语音 -->
+      <div class="tab-panel" data-panel="voice">
+        <div class="section-title">语音合成（TTS）· 角色说话</div>
+        <label class="switch-row"><input type="checkbox" data-path="tts.enabled" /><span>启用语音朗读</span></label>
+        <div class="field-row">
+          <label class="field grow">
+            <span class="field-label">TTS 引擎</span>
+            <select data-path="tts.engine">
+              <option value="edge">Edge TTS（微软在线，音色多，推荐）</option>
+              <option value="openai">OpenAI 兼容 TTS（/audio/speech · ElevenLabs/BreezeBlue 风格自动识别）</option>
+              <option value="sapi">Windows 本地 SAPI（离线，仅中文/英文系统音色）</option>
+              <option value="off">关闭</option>
+            </select>
+          </label>
+          <label class="switch-row inline"><input type="checkbox" data-path="tts.fallback" /><span>失败自动回退</span></label>
+        </div>
+        <label class="field">
+          <span class="field-label">Edge 音色</span>
+          <select data-path="tts.voice" id="sel-edge-voice">
+            <option value="zh-CN-XiaoyiNeural">zh-CN-XiaoyiNeural（晓伊 · 活泼少女）</option>
+          </select>
+        </label>
+        <div class="field-row">
+          <label class="field grow">
+            <span class="field-label">语速</span>
+            <select data-path="tts.rate">
+              <option value="-20%">慢很多 (-20%)</option>
+              <option value="-10%">稍慢 (-10%)</option>
+              <option value="+0%">正常</option>
+              <option value="+10%">稍快 (+10%)</option>
+              <option value="+20%">较快 (+20%)</option>
+              <option value="+35%">很快 (+35%)</option>
+            </select>
+          </label>
+          <label class="field grow">
+            <span class="field-label">音调</span>
+            <select data-path="tts.pitch">
+              <option value="-10Hz">偏低 (-10Hz)</option>
+              <option value="+0Hz">正常</option>
+              <option value="+10Hz">偏高 (+10Hz)</option>
+              <option value="+20Hz">更高 (+20Hz)</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">
+          <span class="field-label">SAPI 本地音色</span>
+          <select data-path="tts.sapiVoice" id="sel-sapi-voice">
+            <option value="">系统默认音色</option>
+          </select>
+        </label>
+
+        <div class="sub-card">
+          <div class="sub-card-title">OpenAI 兼容 TTS（GPT-SoVITS / Fish Speech / BreezeBlue 等）</div>
+          <label class="field">
+            <span class="field-label">Base URL</span>
+            <input type="text" data-path="tts.openai.baseUrl" placeholder="http://127.0.0.1:9880/v1" spellcheck="false" />
+          </label>
+          <label class="field">
+            <span class="field-label">API Key（可留空）</span>
+            <input type="password" class="secret" data-path="tts.openai.apiKey" autocomplete="off" />
+          </label>
+          <div class="field-row">
+            <label class="field grow">
+              <span class="field-label">模型</span>
+              <input type="text" data-path="tts.openai.model" placeholder="tts-1" spellcheck="false" />
+            </label>
+            <label class="field grow">
+              <span class="field-label">音色 / 参考音频名</span>
+              <input type="text" data-path="tts.openai.voice" placeholder="alloy" spellcheck="false" />
+            </label>
+            <label class="field w90">
+              <span class="field-label">格式</span>
+              <select data-path="tts.openai.format">
+                <option value="mp3">mp3</option>
+                <option value="wav">wav</option>
+                <option value="opus">opus</option>
+                <option value="aac">aac</option>
+              </select>
+            </label>
+          </div>
+          <div class="field-row">
+            <label class="field grow">
+              <span class="field-label">接口风格</span>
+              <select data-path="tts.openai.style">
+                <option value="auto">自动识别（推荐）</option>
+                <option value="openai">OpenAI 风格：/audio/speech</option>
+                <option value="elevenlabs">ElevenLabs / BreezeBlue 风格：/text-to-speech/{voice}</option>
+              </select>
+            </label>
+            <label class="field w90">
+              <span class="field-label">语言代码</span>
+              <input type="text" data-path="tts.openai.language" placeholder="zh" spellcheck="false" />
+            </label>
+          </div>
+          <span class="field-hint">自动识别：地址含 breeze.blue 或音色是 voc_ 开头时优先走 ElevenLabs 风格（BreezeBlue），否则先试 OpenAI 风格，遇到 404 等再换另一种，不再误回退到 Edge TTS。</span>
+        </div>
+        <div class="btn-row">
+          <button class="btn ghost" id="btn-test-tts" type="button">保存并试听</button>
+          <span class="test-result" id="tts-test-result"></span>
+        </div>
+
+        <div class="section-title">语音识别（ASR）· 你说话</div>
+        <label class="field">
+          <span class="field-label">识别引擎</span>
+          <select data-path="asr.engine">
+            <option value="browser">浏览器内置语音识别（Edge / Chrome，零配置）</option>
+            <option value="openai">Whisper 兼容 API（推荐，稳定）</option>
+            <option value="off">关闭语音输入</option>
+          </select>
+          <span class="field-hint">浏览器内置识别在部分网络环境下可能不可用；Whisper 兼容接口（OpenAI、SiliconFlow、本地 faster-whisper / FunASR 服务）更稳定。</span>
+        </label>
+        <label class="field">
+          <span class="field-label">ASR Base URL</span>
+          <input type="text" data-path="asr.baseUrl" placeholder="https://api.openai.com/v1" spellcheck="false" />
+        </label>
+        <label class="field">
+          <span class="field-label">ASR API Key</span>
+          <input type="password" class="secret" data-path="asr.apiKey" autocomplete="off" />
+        </label>
+        <div class="field-row">
+          <label class="field grow">
+            <span class="field-label">ASR 模型</span>
+            <input type="text" data-path="asr.model" placeholder="whisper-1" spellcheck="false" />
+          </label>
+          <label class="field w110">
+            <span class="field-label">语言</span>
+            <input type="text" data-path="asr.language" placeholder="zh" spellcheck="false" />
+          </label>
+        </div>
+      </div>
+
+      <!-- AstrBot -->
+      <div class="tab-panel" data-panel="astrbot">
+        <div class="sub-card astr-quick">
+          <div class="sub-card-title">🚀 一键接入本机 AstrBot</div>
+          <div class="field-hint">自动读取本机 AstrBot 配置（<code>~/.astrbot/data/cmd_config.json</code>）里 OneBot v11 反向 WebSocket 的端口与 Token，自动填好参数、连接，并把对话引擎切到「经由 AstrBot」。</div>
+          <div class="btn-row">
+            <button class="btn primary" id="btn-astr-auto" type="button">🔍 自动检测并连接</button>
+            <span class="test-result" id="astr-auto-result"></span>
+          </div>
+        </div>
+        <div class="sub-card bridge-card" id="bridge-card">
+          <div class="sub-card-title">⚡ 中转加速插件（推荐 · 一键添加）</div>
+          <div class="field-hint">给 AstrBot 装一个中转小插件（<code>astrbot_plugin_pmxchat_bridge</code>）：LLM 一生成完回复就<b>直接推给 PMXChat</b>，绕开 QQ 转发、分段等待和语音转换，回复和朗读都更快，也不会再出现「只收到 [语音] 读不到字」。点按钮会自动写入配置、安装并热加载，不用重启 AstrBot。</div>
+          <div class="btn-row">
+            <button class="btn primary" id="btn-bridge-install" type="button">＋ 一键添加插件</button>
+            <span class="test-result" id="bridge-result"></span>
+          </div>
+          <div class="bridge-status-row">
+            <span class="dot" id="bridge-dot"></span>
+            <span id="bridge-status-text">检测中…</span>
+          </div>
+          <div class="bridge-meta" id="bridge-meta"></div>
+        </div>
+        <div class="astr-card">
+          <div class="astr-status-row">
+            <span class="dot" id="astr-dot"></span>
+            <span id="astr-status-text">未连接</span>
+          </div>
+          <div class="btn-row">
+            <button class="btn ghost" id="btn-astr-connect" type="button">保存并连接</button>
+            <button class="btn ghost" id="btn-astr-disconnect" type="button">断开</button>
+          </div>
+        </div>
+        <label class="field">
+          <span class="field-label">AstrBot 反向 WebSocket 地址</span>
+          <input type="text" data-path="astrbot.wsUrl" placeholder="ws://127.0.0.1:6199/ws" spellcheck="false" />
+          <span class="field-hint">AstrBot 默认在 6199 端口开启反向 WebSocket（OneBot v11）。本软件会作为一个虚拟 QQ 账号连上去，把你在聊天框里打的字当作 QQ 消息发给 AstrBot，再把它的回复朗读并驱动角色动作。</span>
+        </label>
+        <label class="field">
+          <span class="field-label">访问 Token（可选）</span>
+          <input type="password" class="secret" data-path="astrbot.token" autocomplete="off" />
+        </label>
+        <div class="field-row">
+          <label class="field grow">
+            <span class="field-label">虚拟账号 QQ（self_id）</span>
+            <input type="number" data-path="astrbot.selfId" />
+          </label>
+          <label class="field grow">
+            <span class="field-label">你的 QQ（user_id）</span>
+            <input type="number" data-path="astrbot.userId" />
+          </label>
+        </div>
+        <div class="field-row">
+          <label class="field grow">
+            <span class="field-label">你的昵称</span>
+            <input type="text" data-path="astrbot.userNickname" />
+          </label>
+          <label class="field grow">
+            <span class="field-label">机器人昵称</span>
+            <input type="text" data-path="astrbot.botNickname" />
+          </label>
+        </div>
+        <div class="field-row">
+          <label class="field grow">
+            <span class="field-label">群号（填 0 表示私聊）</span>
+            <input type="number" data-path="astrbot.groupId" />
+          </label>
+          <label class="field grow">
+            <span class="field-label">群名称</span>
+            <input type="text" data-path="astrbot.groupName" />
+          </label>
+        </div>
+        <div class="sub-card">
+          <div class="sub-card-title">AstrBot 侧需要做的配置</div>
+          <ol class="howto">
+            <li>启动 AstrBot（默认 WebUI：<code>http://localhost:6185</code>）。</li>
+            <li>在 AstrBot 的「消息平台」里新增 <code>aiocqhttp（OneBot v11）</code> 适配器（反向 WebSocket，记住端口和 Token）。</li>
+            <li>回到这里直接点上面的「🔍 自动检测并连接」——会自动读端口 / Token、连接、并把对话引擎切到「经由 AstrBot」；也可以手动填下面的地址后点「保存并连接」。</li>
+            <li>AstrBot 的 LLM 回复会自动显示并朗读；无论直连 LLM 还是经由 AstrBot，AI 都会自己按语境输出 <code>[emotion:happy]</code>、<code>[action:wave]</code> 标签驱动表情和动作（模型偶尔忘写时 PMXChat 也会按回复内容自动推断表情）。</li>
+            <li>想让语音和回复更快：点上面的「＋ 一键添加插件」安装中转加速插件。装好后本页面会显示「● 在线」，AstrBot 回复会直达 PMXChat（日志里显示「中转直达回复」）。</li>
+          </ol>
+        </div>
+      </div>
+
+      <!-- 角色 -->
+      <div class="tab-panel" data-panel="avatar">
+        <label class="field">
+          <span class="field-label">角色名</span>
+          <input type="text" data-path="character.name" placeholder="小光" />
+          <span class="field-hint">用于聊天面板标题和系统提示词。</span>
+        </label>
+        <div class="field">
+          <span class="field-label">PMX / PMD 模型</span>
+          <div class="inline-row">
+            <select data-path="character.model" id="sel-model">
+              <option value="">（不载入模型）</option>
+            </select>
+            <button class="btn ghost small" id="btn-refresh-assets" type="button">刷新</button>
+          </div>
+          <div class="inline-row" style="margin-top:8px">
+            <button class="btn ghost small" id="btn-upload-model" type="button">上传模型/贴图/动作文件</button>
+            <button class="btn ghost small" id="btn-upload-folder" type="button">上传整个模型文件夹</button>
+          </div>
+          <input type="file" id="file-model" multiple hidden accept=".pmx,.pmd,.vmd,.vpd,.blend,.png,.jpg,.jpeg,.bmp,.tga,.sph,.spa,.gif,.webp,.txt" />
+          <input type="file" id="file-folder" webkitdirectory multiple hidden />
+          <span class="field-hint">模型放 <code>assets/models/你的模型/xxx.pmx</code>，动作放 <code>assets/motions/xxx.vmd</code>。贴图要和模型保持相对路径。</span>
+        </div>
+        <label class="field">
+          <span class="field-label">待机动作（循环播放的 VMD）</span>
+          <select data-path="character.idleMotion" id="sel-idle-motion">
+            <option value="">内置自然待机（呼吸 / 微动 / 手臂自然下垂，不播放 VMD）</option>
+          </select>
+          <span class="field-hint">不选 VMD 时，任何模型都会自动摆出自然下垂的手臂姿态并持续呼吸、轻微摇摆；也可以选动作库里的 VMD（如 待机.vmd）循环播放，与自然呼吸叠加。</span>
+        </label>
+        <div class="field-row">
+          <label class="field grow">
+            <span class="field-label">模型缩放</span>
+            <div class="range-wrap">
+              <input type="range" min="0.3" max="2.5" step="0.05" data-path="character.scale" />
+              <span class="range-val" data-val-for="character.scale"></span>
+            </div>
+          </label>
+          <label class="field grow">
+            <span class="field-label">口型灵敏度</span>
+            <div class="range-wrap">
+              <input type="range" min="0.3" max="2.5" step="0.05" data-path="character.lipSensitivity" />
+              <span class="range-val" data-val-for="character.lipSensitivity"></span>
+            </div>
+          </label>
+        </div>
+        <div class="switch-grid">
+          <label class="switch-row"><input type="checkbox" data-path="character.autoBlink" /><span>自动眨眼</span></label>
+          <label class="switch-row"><input type="checkbox" data-path="character.headFollow" /><span>头部跟随鼠标</span></label>
+          <label class="switch-row"><input type="checkbox" data-path="character.eyeFollow" /><span>眼球跟随鼠标（眼珠看向光标）</span></label>
+          <label class="switch-row"><input type="checkbox" data-path="character.textLipSync" /><span>字对口型（按文本逐字选口型）</span></label>
+          <label class="switch-row"><input type="checkbox" data-path="character.headPat" /><span>摸摸头互动（对着头发按住左键左右拖动）</span></label>
+          <label class="switch-row"><input type="checkbox" data-path="character.autoRotate" /><span>镜头缓慢环绕</span></label>
+          <label class="switch-row"><input type="checkbox" data-path="character.naturalIdle" /><span>自然待机（呼吸 / 微动 / 手臂放松）</span></label>
+        </div>
+        <div class="section-title">🎥 摄像头跟随</div>
+        <div class="sub-card">
+          <label class="switch-row"><input type="checkbox" data-path="character.cameraFollow" /><span>摄像头人脸跟随（用摄像头捕捉你的位置，让角色抬起头、转动眼球看着你）</span></label>
+          <div class="field-row">
+            <label class="field grow">
+              <span class="field-label">摄像头设备</span>
+              <select id="sel-cam-device">
+                <option value="">默认摄像头</option>
+              </select>
+            </label>
+            <label class="field grow">
+              <span class="field-label">跟随灵敏度</span>
+              <div class="range-wrap">
+                <input type="range" min="0.8" max="3" step="0.1" data-path="character.cameraSensitivity" />
+                <span class="range-val" data-val-for="character.cameraSensitivity"></span>
+              </div>
+            </label>
+          </div>
+          <div class="btn-row">
+            <button class="btn ghost small" id="btn-cam-test" type="button">📷 测试摄像头</button>
+          </div>
+          <span class="field-hint" id="cam-status-hint">开启后角色会看镜头里的你：头部负责大方向，眼球先一步跟上；画面只在本地分析、不会上传；找不到你时自动回到鼠标跟随。</span>
+        </div>
+        <label class="field">
+          <span class="field-label">情绪 → morph 候选名映射（JSON）</span>
+          <textarea id="emo-json" rows="8" spellcheck="false"></textarea>
+          <span class="field-hint">每个情绪对应一组 PMX morph 名称候选，加载模型时按顺序模糊匹配（例如 happy → 笑い / smile）。可以在加载模型后从控制台 <code>PMXChat.viewer.getInfo()</code> 查看实际匹配结果。</span>
+        </label>
+      </div>
+
+      <!-- 外观 -->
+      <div class="tab-panel" data-panel="appearance">
+        <div class="section-title">✨ 开启动画</div>
+        <div class="sub-card">
+          <label class="switch-row"><input type="checkbox" data-path="ui.splash.enabled" /><span>启动时播放开启动画（以应用图标为基础）</span></label>
+          <div class="field-row">
+            <label class="field grow">
+              <span class="field-label">动画风格</span>
+              <select data-path="ui.splash.style">
+                <option value="aurora">星辉极光（渐变光晕 + 星环）</option>
+                <option value="glass">液态玻璃（磨砂玻璃 + 流动光斑）</option>
+                <option value="neon">霓虹脉冲（赛博网格 + 荧光星）</option>
+                <option value="minimal">极简（黑白细线 + 克制动效）</option>
+              </select>
+            </label>
+            <label class="field w110">
+              <span class="field-label">时长</span>
+              <select data-path="ui.splash.duration">
+                <option value="short">短（约 1.6 秒）</option>
+                <option value="normal">标准（约 3 秒）</option>
+                <option value="long">长（约 4.6 秒）</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            <span class="field-label">专属标语（显示在开启动画里）</span>
+            <input type="text" data-path="ui.splash.tagline" maxlength="40" placeholder="你的专属虚拟角色，即刻登场" />
+          </label>
+          <label class="field">
+            <span class="field-label">背景图模糊（PMXChat小姐 / PXC小姐 · 0 清晰 – 40 朦胧）</span>
+            <div class="range-wrap"><input type="range" min="0" max="40" step="1" data-path="ui.splash.photoBlur" /><span class="range-val" data-val-for="ui.splash.photoBlur"></span></div>
+          </label>
+          <div class="btn-row">
+            <button class="btn ghost" id="btn-preview-splash" type="button">▶ 预览开启动画</button>
+            <span class="field-hint">保存后下次启动生效；点预览可立即用当前设置播放一遍。背景图与「关于」页同款，都是 PXC 小姐。</span>
+          </div>
+        </div>
+
+        <div class="section-title">🧊 液态玻璃</div>
+        <div class="sub-card">
+          <label class="switch-row"><input type="checkbox" data-path="ui.glass.enabled" /><span>启用液态玻璃效果（面板 / 卡片 / 气泡的高光与折射感）</span></label>
+          <div class="field-row">
+            <label class="field grow">
+              <span class="field-label">玻璃模糊</span>
+              <div class="range-wrap"><input type="range" min="0" max="48" step="1" data-path="ui.glass.blur" /><span class="range-val" data-val-for="ui.glass.blur"></span></div>
+            </label>
+            <label class="field grow">
+              <span class="field-label">高光强度</span>
+              <div class="range-wrap"><input type="range" min="0" max="0.4" step="0.01" data-path="ui.glass.alpha" /><span class="range-val" data-val-for="ui.glass.alpha"></span></div>
+            </label>
+          </div>
+          <span class="field-hint">液态玻璃会让顶栏状态胶囊、聊天面板、输入框、弹窗、Toast 和舞台侧栏呈现半透明折射、边缘高光与流光扫过效果；觉得晃眼可以关掉或调低。</span>
+        </div>
+
+        <div class="section-title">🎛 舞台边缘栏样式</div>
+        <div class="sub-card">
+          <div class="field">
+            <span class="field-label">预设主题（点击即时预览）</span>
+            <input type="hidden" data-path="ui.dock.preset" value="liquid" />
+            <div class="preset-grid" id="dock-presets">
+              <button type="button" class="preset-chip" data-dock-preset="liquid"><i style="--p1:#6ea8ff;--p2:#ff8fc7;--p3:#0f1733"></i><span>液态玻璃</span></button>
+              <button type="button" class="preset-chip" data-dock-preset="midnight"><i style="--p1:#f6c56b;--p2:#8a6a3a;--p3:#080b16"></i><span>午夜暗金</span></button>
+              <button type="button" class="preset-chip" data-dock-preset="neon"><i style="--p1:#5cf2ff;--p2:#ff5cf0;--p3:#120622"></i><span>霓虹脉冲</span></button>
+              <button type="button" class="preset-chip" data-dock-preset="sunset"><i style="--p1:#ffb36b;--p2:#ff6f9c;--p3:#2e1628"></i><span>落日橘粉</span></button>
+              <button type="button" class="preset-chip" data-dock-preset="mint"><i style="--p1:#6ef0c8;--p2:#3aa6ff;--p3:#0a2222"></i><span>薄荷青</span></button>
+              <button type="button" class="preset-chip" data-dock-preset="paper"><i style="--p1:#3d6bff;--p2:#b9c8ff;--p3:#f6f8ff"></i><span>纸白高对比</span></button>
+            </div>
+          </div>
+          <div class="field-row">
+            <label class="field grow">
+              <span class="field-label">停靠位置</span>
+              <select data-path="ui.dock.side">
+                <option value="right">右侧边缘</option>
+                <option value="left">左侧边缘</option>
+              </select>
+            </label>
+            <label class="field color-field">
+              <span class="field-label">主题色</span>
+              <input type="color" data-path="ui.dock.accent" />
+            </label>
+            <label class="field color-field">
+              <span class="field-label">文字颜色</span>
+              <input type="color" data-path="ui.dock.text" />
+            </label>
+          </div>
+          <div class="field-row">
+            <label class="field grow">
+              <span class="field-label">宽度</span>
+              <div class="range-wrap"><input type="range" min="180" max="360" step="2" data-path="ui.dock.width" /><span class="range-val" data-val-for="ui.dock.width"></span></div>
+            </label>
+            <label class="field grow">
+              <span class="field-label">圆角</span>
+              <div class="range-wrap"><input type="range" min="0" max="32" step="1" data-path="ui.dock.radius" /><span class="range-val" data-val-for="ui.dock.radius"></span></div>
+            </label>
+          </div>
+          <div class="field-row">
+            <label class="field grow">
+              <span class="field-label">不透明度</span>
+              <div class="range-wrap"><input type="range" min="0.15" max="1" step="0.01" data-path="ui.dock.opacity" /><span class="range-val" data-val-for="ui.dock.opacity"></span></div>
+            </label>
+            <label class="field grow">
+              <span class="field-label">背景模糊</span>
+              <div class="range-wrap"><input type="range" min="0" max="40" step="1" data-path="ui.dock.blur" /><span class="range-val" data-val-for="ui.dock.blur"></span></div>
+            </label>
+          </div>
+          <label class="switch-row"><input type="checkbox" data-path="ui.dock.compact" /><span>紧凑模式（更小的间距和字号，能显示更多动作）</span></label>
+        </div>
+
+        <div class="section-title">🌌 3D 场景（.blend 拆包）</div>
+        <div class="sub-card">
+          <label class="field">
+            <span class="field-label">当前场景</span>
+            <div class="inline-row">
+              <select data-path="ui.scene.rel" id="sel-scene"><option value="">（不加载场景）</option></select>
+              <button class="btn ghost small" id="btn-appearance-upload-blend" type="button">＋ 导入 .blend</button>
+            </div>
+            <span class="field-hint">支持 Blender 2.8–5.x 的 .blend（未压缩 / gzip / zstd 均可）：拆包网格对象、材质与变换并转换为 .glb 场景，不需要安装 Blender。场景会自动居中落地、按角色高度缩放，可在舞台侧栏的「🌌 场景」卡片中调整缩放、显示或删除。</span>
+          </label>
+          <div class="field-row">
+            <label class="field grow">
+              <span class="field-label">场景缩放</span>
+              <div class="range-wrap"><input type="range" min="0.05" max="10" step="0.05" data-path="ui.scene.scale" /><span class="range-val" data-val-for="ui.scene.scale"></span></div>
+            </label>
+          </div>
+          <label class="switch-row"><input type="checkbox" data-path="ui.scene.visible" /><span>显示导入的场景</span></label>
+        </div>
+      </div>
+
+      <!-- 性能与画质（新老设备自适应 + NVIDIA 独显优化） -->
+      <div class="tab-panel" data-panel="perf">
+        <div class="section-title">🖥 设备与显卡</div>
+        <div class="sub-card">
+          <div class="gpu-card">
+            <div class="gpu-main">
+              <span class="gpu-badge tier-unknown" id="perf-gpu-badge">检测中…</span>
+              <b class="gpu-name" id="perf-gpu-name">正在探测显卡…</b>
+            </div>
+            <div class="gpu-meta" id="perf-gpu-meta">—</div>
+            <div class="gpu-live" id="perf-live">等待帧率采样…</div>
+          </div>
+          <div class="btn-row">
+            <button class="btn ghost small" id="btn-perf-redetect" type="button">↻ 重新检测</button>
+            <span class="field-hint">自动档位：NVIDIA 独显 → NVIDIA 独显加速；其它独显 / 强核显 → 高画质；普通核显 → 均衡；老设备 / 软件渲染 → 省电。</span>
+          </div>
+        </div>
+
+        <div class="section-title">⚡ 性能模式</div>
+        <div class="sub-card">
+          <div class="field">
+            <span class="field-label">优化档位（改动即时预览，点「保存设置」生效）</span>
+            <select data-path="performance.mode">
+              <option value="auto">自动（按设备识别，推荐）</option>
+              <option value="nvidia">NVIDIA 独显加速（最高画质 + 16× 过滤 + 60fps）</option>
+              <option value="high">高画质（独显 / 强核显）</option>
+              <option value="balanced">均衡（普通核显，保持流畅）</option>
+              <option value="eco">省电 · 老设备（30fps + 关抗锯齿 + 精简界面）</option>
+            </select>
+            <span class="field-hint" id="perf-mode-hint">—</span>
+          </div>
+          <div class="field-row">
+            <label class="field grow">
+              <span class="field-label">帧率上限（0 = 按档位自动）</span>
+              <div class="range-wrap"><input type="range" min="0" max="144" step="1" data-path="performance.targetFps" /><span class="range-val" data-val-for="performance.targetFps"></span></div>
+            </label>
+            <label class="field grow">
+              <span class="field-label">渲染分辨率上限（0 = 按档位自动）</span>
+              <div class="range-wrap"><input type="range" min="0" max="2.5" step="0.05" data-path="performance.maxPixelRatio" /><span class="range-val" data-val-for="performance.maxPixelRatio"></span></div>
+            </label>
+          </div>
+          <label class="switch-row"><input type="checkbox" data-path="performance.adaptive" /><span>自适应分辨率：掉帧时自动降低内部渲染分辨率保持跟手，恢复后自动回升</span></label>
+          <label class="switch-row"><input type="checkbox" data-path="performance.pauseWhenHidden" /><span>窗口最小化 / 隐藏时暂停 3D 渲染（省电、不空转显卡）</span></label>
+          <label class="switch-row"><input type="checkbox" data-path="performance.showHud" /><span>在舞台左上角显示性能 HUD（FPS / 档位 / 分辨率）</span></label>
+          <label class="switch-row"><input type="checkbox" data-path="performance.forceHighPerfGpu" /><span>桌面版强制使用高性能独显（NVIDIA Optimus 双显卡本优先 NVIDIA，重启应用后完全生效）</span></label>
+        </div>
+
+        <div class="section-title">🎮 NVIDIA 独显 / 新老设备各做了什么</div>
+        <div class="sub-card perf-notes">
+          <ul class="perf-ul">
+            <li><b>NVIDIA 独显</b>：启动时优先选中高性能 NVIDIA GPU（<code>--force_high_performance_gpu</code> + WebGL <code>high-performance</code>）；原生分辨率（上限 2×）、抗锯齿、16× 各向异性过滤、完整粒子、60fps，加载后预编译着色器避免首次卡顿。</li>
+            <li><b>新设备 / 其它独显</b>：高画质档（上限 2×、8× 各向异性、64 粒子、60fps）；掉帧时自适应微降内部渲染分辨率，稳定后再回升。</li>
+            <li><b>老设备</b>：省电档关闭抗锯齿与各向异性、渲染分辨率 ≤1×、30fps 上限、粒子 14 颗、隐藏窗口暂停渲染，并自动精简界面毛玻璃与动画（<code>data-perf="eco"</code>），核显老本也能流畅对话。</li>
+            <li><b>语音链路（AstrBot 响应慢优化）</b>：Edge TTS 长连接复用（省掉每句 0.3–0.8s 握手）、两句并行合成 + 严格保序下发、首句在逗号处切短尽快出声；AstrBot WebSocket 关闭压缩、TCP noDelay、断线 300ms 快速重连。</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- 关于 -->
+      <div class="tab-panel" data-panel="about">
+        <div class="about-hero"><img src="/img/pxc.jpg" alt="PMXChat小姐（PXC小姐）" /></div>
+        <div class="about-card">
+          <div class="about-logo">✦</div>
+          <div class="about-name">PMXChat <span id="about-version">v1.0.0</span></div>
+          <div class="about-mascot">
+            <span class="about-mascot-name">PMXChat小姐</span>
+            <span class="about-mascot-alias">简称 PXC小姐 · 本软件看板娘 · 开启动画与「关于」页的背景图就是她</span>
+          </div>
+          <p>一个从零手写的 PMX / VMD 虚拟角色 AI 聊天软件：让任何接入的 AI（OpenAI 兼容 API 或 AstrBot）拥有一个会说话、会做表情、会跳舞的 3D 身体。</p>
+        </div>
+        <ul class="about-list">
+          <li><b>看板娘</b>：PMXChat小姐（简称 PXC小姐）—— 白色长发、紫白星纹裙，抱着 PMXChat 抱枕。</li>
+          <li><b>模型</b>：PMX / PMD（three.js MMDLoader），VMD 待机与动作，Morph 表情与口型。</li>
+          <li><b>对话</b>：OpenAI 兼容 Chat Completions 流式接口，或经由 AstrBot（OneBot v11）转发。</li>
+          <li><b>语音</b>：Edge TTS / OpenAI 兼容 TTS / Windows SAPI；浏览器语音识别或 Whisper 兼容 ASR。</li>
+          <li><b>动作协议</b>：回复里的 <code>[emotion:情绪]</code>、<code>[action:动作名]</code> 会驱动角色；外部系统可调用 <code>POST /api/action</code> 驱动。</li>
+          <li><b>数据</b>：配置在 <code>data/config.json</code>，模型与动作在 <code>assets/</code>，不会上传到其他地方。</li>
+        </ul>
+        <div class="btn-row">
+          <button class="btn ghost" id="btn-open-actions" type="button">查看动作协议（/api/actions）</button>
+        </div>
+        <pre id="about-actions-pre" class="code-view hidden"></pre>
+      </div>
+    </div>
+    <footer class="drawer-foot">
+      <button class="btn ghost" id="btn-settings-cancel" type="button">取消</button>
+      <button class="btn primary" id="btn-settings-save" type="button">保存设置</button>
+    </footer>
+  </section>
+
+  <div id="toast-wrap"></div>
+</div>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>
